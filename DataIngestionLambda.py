@@ -49,7 +49,12 @@ def lambda_handler(event, context):
                     "time_position": state[3],
                     "last_contact": state[4],
                     "longitude": state[5],
-                    "latitude": state[6]
+                    "latitude": state[6],
+                    "baro_altitude": state[7],
+                    "on_ground": state[8],
+                    "velocity": state[9],
+                    "heading": state[10],
+                    "vertical_rate": state[11]
                 }),
                 "EventBusName": "default"
             }
