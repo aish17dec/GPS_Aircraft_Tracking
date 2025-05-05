@@ -10,3 +10,14 @@
 9. Create Dynamo DB and add partion and sort key
 10. Test Data Processing Lambda with test data, data should be ingested in dynamo db
 11. Run Data ingestion lambda, it will run the entire flow and data from opensky will be injested into dynamo db
+
+# Hosting frontend on ec2 instance
+1. Create aws linux instance allowing tcp and http networking
+2. Start the instance
+3. Connect to Ec2 instance
+4. Install nginx : sudo yum install nginx -y -- command to install nginx
+5. Go to path where index.html is present : cd /usr/share/nginx/html/ --path where nginx index.html is saved
+6. Edit the index.html
+7. Restart nginx : sudo systemctl restart nginx  -- restart nginx
+8. Check status of nginx : sudo systemctl status nginx 
+9. To check logs for nginx : sudo tail -f /var/log/nginx/error.log -- tail logs for nginx 
