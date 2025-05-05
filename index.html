@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <!-- Leaflet CSS for map styling -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    
+    <!-- Leaflet JS for rendering interactive maps -->
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <title>Aircraft Live State</title>
+
+    <!-- Basic styling for UI layout and tables -->
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+        }
+        label, select, input {
+            margin: 0 10px 10px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: center;
+        }
+        th {
+            background-color: #eee;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Page Header -->
+    <h2>Aircraft Live State</h2>
+
+    <!-- Toggle Button for Analytics Panel -->
+    <button id="toggleAnalyticsBtn" onclick="toggleAnalytics()" style="margin-bottom: 10px;">
+        Show Flight Analytics
+    </button>
+
+    <!-- Flight Analytics Dashboard Panel -->
+    <div id="analyticsPanel" style="display: none; margin-bottom: 20px; padding: 10px; border: 1px solid #ccc;">
+        <h3>Flight Analytics Dashboard</h3>
+        <p><strong>Total Aircraft Tracked:</strong> <span id="totalAircraft">-</span></p>
+        <p><strong>Distinct Origin Countries:</strong> <span id="distinctCountries">-</span></p>
+        <p><strong>Velocity (m/s):</strong> Max: <span id="maxVelocity">-</span>, Min: <span id="minVelocity">-</span>, Avg: <span id="avgVelocity">-</span></p>
+        <p><strong>Altitude (m):</strong> Max: <span id="maxAltitude">-</span>, Min: <span id="minAltitude">-</span>, Avg: <span id="avgAltitude">-</span></p>
+        <p><strong>Latitude:</strong> Range: <span id="latRange">-</span></p>
+        <p><strong>Longitude:</strong> Range: <span id="lonRange">-</span></p>
+    </div>
+
+    <!-- Toggle Button for Aircraft Map -->
+    <button id="toggleMapBtn" onclick="toggleMap()">Show Aircraft Map</button>
+
+    <!-- Map container (Leaflet map will be rendered here) -->
+    <div id="map" style="height: 400px; width: 100%; display: none; margin-top: 15px;"></div>
+
+    <!-- Filtering Controls for aircraft data -->
+    <div style="margin-bottom: 20px;">
+        <label for="originFilter">Filter by Origin Country:</label>
+        <select id="originFilter">
+            <option value="All">All</option>
+        </select>
+
+        <label for="altitudeMin">Min Altitude (m):</label>
+        <input type="number" id="altitudeMin" value="0" min="0" step="100">
+
+        <label for="velocityMin">Min Velocity (m/s):</label>
+        <input type="number" id="velocityMin" value="0" min="0" step="10">
+
+        <label>
+            <!-- Filter toggles -->
+            <input type="checkbox" id="inAirOnly"> Only show aircrafts in air
+            <input type="checkbox" id="onGroundOnly"> Only show aircrafts on ground
+        </label>
+
+        <button onclick="refreshData()">Refresh Now</button>
+    </div>
+
+    <!-- Aircraft Data Table -->
+    <table id="aircraftTable">
+        <thead>
+            <tr>
+                <th>ICAO24</th>
+                <th>Callsign</th>
+                <th>Origin</th>
+                <th>Latitude</th>
+                <th>Longitude</th>
+                <th>Altitude (m)</th>
+                <th>Velocity (m/s)</th>
+                <th>Heading (°)</th>
+                <th>On Ground</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+    </table>
+
+    <!-- JavaScript functionality for data fetching, UI updates, and filtering -->
+    <script>
+        let allAircraft = [];  // Store all fetched aircraft data
+
+        // Toggle visibility of the flight analytics panel
+        function toggleAnalytics() {
+            const panel = document.getElementById("analyticsPanel");
+            const button = document.getElementById("toggleAnalyticsBtn");
+            const isHidden = panel.style.display === "none";
+            panel.style.display = isHidden ? "block" : "none";
+            button.textContent = isHidden ? "Hide Flight Analytics" : "Show Flight Analytics";
+        }
+
+        // Populate the analytics section based on filtered data
+        function updateAnalytics(data) {
+            const total = data.length;
+            const countries = new Set(data.map(d => d.origin_country).filter(Boolean));
+
+            const validAltitudes = data.map(d => parseFloat(d.baro_altitude)).filter(Number.isFinite);
+            const validVelocities = data.map(d => parseFloat(d.velocity)).filter(Number.isFinite);
+            const latitudes = data.map(d => parseFloat(d.latitude)).filter(Number.isFinite);
+            const longitudes = data.map(d => parseFloat(d.longitude)).filter(Number.isFinite);
+
+            const average = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : '-';
+            const max = arr => arr.length ? Math.max(...arr).toFixed(2) : '-';
+            const min = arr => arr.length ? Math.min(...arr).toFixed(2) : '-';
+
+            // Update analytics display
+            document.getElementById("totalAircraft").textContent = total;
+            document.getElementById("distinctCountries").textContent = countries.size;
+            document.getElementById("maxVelocity").textContent = max(validVelocities);
+            document.getElementById("minVelocity").textContent = min(validVelocities);
+            document.getElementById("avgVelocity").textContent = average(validVelocities);
+            document.getElementById("maxAltitude").textContent = max(validAltitudes);
+            document.getElementById("minAltitude").textContent = min(validAltitudes);
+            document.getElementById("avgAltitude").textContent = average(validAltitudes);
+            document.getElementById("latRange").textContent = latitudes.length ? `${min(latitudes)} to ${max(latitudes)}` : '-';
+            document.getElementById("lonRange").textContent = longitudes.length ? `${min(longitudes)} to ${max(longitudes)}` : '-';
+        }
+
+        // Display aircraft in a table
+        function populateTable(data) {
+            const tbody = document.getElementById("tableBody");
+            tbody.innerHTML = "";
+            data.forEach(item => {
+                const row = `<tr>
+                    <td>${item.icao24 || ''}</td>
+                    <td>${item.callsign || ''}</td>
+                    <td>${item.origin_country || ''}</td>
+                    <td>${item.latitude || ''}</td>
+                    <td>${item.longitude || ''}</td>
+                    <td>${item.baro_altitude ?? ''}</td>
+                    <td>${item.velocity ?? ''}</td>
+                    <td>${item.heading ?? ''}</td>
+                    <td>${item.on_ground ? "Yes" : "No"}</td>
+                </tr>`;
+                tbody.insertAdjacentHTML("beforeend", row);
+            });
+        }
+
+        // Fill dropdown with unique origin countries
+        function populateDropdown(data) {
+            const dropdown = document.getElementById("originFilter");
+            const current = dropdown.value;
+            dropdown.innerHTML = '<option value="All">All</option>';
+            const countries = Array.from(new Set(data.map(d => d.origin_country).filter(Boolean))).sort();
+            countries.forEach(country => {
+                const opt = document.createElement("option");
+                opt.value = country;
+                opt.textContent = country;
+                dropdown.appendChild(opt);
+            });
+            dropdown.value = current;
+        }
+
+        // Apply filters to the aircraft data
+        function applyFilters() {
+            const country = document.getElementById("originFilter").value;
+            const minAlt = parseFloat(document.getElementById("altitudeMin").value) || 0;
+            const minVel = parseFloat(document.getElementById("velocityMin").value) || 0;
+            const inAirOnly = document.getElementById("inAirOnly").checked;
+            const onGroundOnly = document.getElementById("onGroundOnly").checked;
+
+            const filtered = allAircraft.filter(item => {
+                const alt = parseFloat(item.baro_altitude ?? 0);
+                const vel = parseFloat(item.velocity ?? 0);
+                const isGrounded = item.on_ground;
+
+                return (
+                    (country === "All" || item.origin_country === country) &&
+                    alt >= minAlt &&
+                    vel >= minVel &&
+                    (!inAirOnly || isGrounded === false) && 
+                    (!onGroundOnly || isGrounded === true)
+                );
+            });
+
+            populateTable(filtered);
+            updateAnalytics(filtered);
+            updateMap(filtered);  // Sync map with filtered data
+        }
+
+        // Fetch aircraft data from the backend (API Gateway endpoint)
+        function refreshData() {
+            fetch("https://7x9lrkpxfh.execute-api.eu-north-1.amazonaws.com/prod/ReadFromDynamoDB", {
+                method: "GET",
+                headers: {
+                    "Cache-Control": "no-cache",
+                    "Pragma": "no-cache"
+                },
+                cache: "no-store"
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log("Fetched data:", data);
+                allAircraft = data;
+                populateDropdown(data);
+                applyFilters();
+                updateAnalytics(data);
+                updateMap(data);  // Refresh map markers
+            })
+            .catch(err => {
+                console.error("ERROR FETCHING AIRCRAFT DATA:", err);
+                alert("Failed to load aircraft data.");
+            });
+        }
+
+        // Initialize Leaflet map
+        let map;
+        let markersLayer;
+        function initMap() {
+            if (!map) {
+                map = L.map('map').setView([20, 0], 2); // Centered world view
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap contributors'
+                }).addTo(map);
+                markersLayer = L.layerGroup().addTo(map);
+            }
+        }
+
+        // Update map markers based on aircraft data
+        function updateMap(data) {
+            if (!map) return;
+            markersLayer.clearLayers();
+            data.forEach(item => {
+                if (item.latitude && item.longitude) {
+                    const velocity = item.velocity || 0;
+                    let color = velocity > 250 ? 'red' : velocity > 200 ? 'orange' : 'green';
+                    const marker = L.circleMarker([item.latitude, item.longitude], {
+                        radius: 6,
+                        color,
+                        fillOpacity: 0.8
+                    }).bindTooltip(`
+                        <strong>Callsign:</strong> ${item.callsign || 'N/A'}<br>
+                        <strong>Origin:</strong> ${item.origin_country || 'N/A'}<br>
+                        <strong>Altitude:</strong> ${item.baro_altitude || 'N/A'} m
+                    `);
+                    markersLayer.addLayer(marker);
+                }
+            });
+        }
+
+        // Toggle map visibility
+        function toggleMap() {
+            const mapDiv = document.getElementById("map");
+            const toggleBtn = document.getElementById("toggleMapBtn");
+            const isHidden = mapDiv.style.display === "none";
+            mapDiv.style.display = isHidden ? "block" : "none";
+            toggleBtn.textContent = isHidden ? "Hide Aircraft Map" : "Show Aircraft Map";
+            if (isHidden) {
+                initMap();
+                updateMap(allAircraft);
+            }
+        }
+
+        // Attach filter event listeners
+        document.getElementById("originFilter").addEventListener("change", applyFilters);
+        document.getElementById("altitudeMin").addEventListener("input", applyFilters);
+        document.getElementById("velocityMin").addEventListener("input", applyFilters);
+        document.getElementById("inAirOnly").addEventListener("change", applyFilters);
+        document.getElementById("onGroundOnly").addEventListener("change", applyFilters);
+
+        // Initial load of aircraft data
+        refreshData();
+    </script>
+
+</body>
+</html>
